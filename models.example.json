@@ -1,0 +1,46 @@
+{
+  "roles": {
+    "orchestrator": "qwen_api",
+    "worker": "qwen_fast",
+    "consultant": "claude_pro",
+    "fallback": "qwen_api"
+  },
+  "profiles": {
+    "qwen_api": {
+      "backend": "openai-compat",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "base_url_env": "QWEN_API_BASE",
+      "api_key_env": "QWEN_API_KEY",
+      "model": "qwen4-35b-a3b",
+      "model_env": "QWEN_MODEL",
+      "reasoning_effort": "xhigh",
+      "temperature": 1.0,
+      "top_p": 0.95
+    },
+    "qwen_fast": {
+      "backend": "openai-compat",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "base_url_env": "QWEN_API_BASE",
+      "api_key_env": "QWEN_API_KEY",
+      "model": "qwen4-35b-a3b",
+      "model_env": "QWEN_WORKER_MODEL",
+      "reasoning_effort": "high",
+      "temperature": 1.0,
+      "top_p": 0.95
+    },
+    "claude_pro": {
+      "backend": "claude-cli",
+      "claude_bin": "claude",
+      "model": "sonnet",
+      "max_turns": 6,
+      "fallback_profile": "qwen_api"
+    },
+    "gemini_helium": {
+      "backend": "openai-compat",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "GEMINI_API_KEY",
+      "model": "gemini-helium",
+      "reasoning_effort": "high"
+    }
+  }
+}

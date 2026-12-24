@@ -1,0 +1,14 @@
+{
+  "provider": "openai-chat",
+  "model": "gemini-4-neon",
+  "reasoning_effort": "high",
+  "api_base": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "api_key_env": "GEMINI_API_KEY",
+  "auth": "api_key",
+  "bash_timeout_s": 120,
+  "comments_fallback_examples": {
+    "kimi_k3_1_pro": "freehand --provider openai-chat --api-base https://api.kimi.ai/v1 --model kimi-k3.1-pro --api-key-env KIMI_API_KEY",
+    "deepseek_v4_pro": "freehand --provider openai-chat --api-base https://api.deepseek.com/v1 --model deepseek-v4-pro --api-key-env DEEPSEEK_API_KEY",
+    "opencode_console": "freehand --provider openai-chat --api-base https://opencode.ai/zen/v1 --model kimi-k3.1-pro --api-key-env OPENCODE_API_KEY"
+  }
+}
