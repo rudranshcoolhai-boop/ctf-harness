@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tools.auto_route import inspect_workspace
 from tools.blackboard import (
     Category,
     ChallengeState,
@@ -16,6 +17,7 @@ from tools.blackboard import (
     save_graph,
     save_state,
 )
+from tools.web_ctl import record_soft404_baseline
 
 
 def _run(cmd: list[str], cwd: Path) -> str:
@@ -78,72 +80,81 @@ def _init_git(work_dir: Path) -> str:
         cwd=work_dir,
         check=True,
     )
-    sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=work_dir, text=True).strip()
-    return sha
+    return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=work_dir, text=True).strip()
 
 
 def init_challenge(
     work_dir: Path,
     target_path: str | None = None,
-    category: Category = "pwn",
+    category: Category | None = None,
     remote: str | None = None,
+    web_url: str | None = None,
 ) -> ChallengeState:
     work_dir = work_dir.resolve()
     (work_dir / "artifacts" / "archive").mkdir(parents=True, exist_ok=True)
     (work_dir / "scripts").mkdir(parents=True, exist_ok=True)
 
+    route = inspect_workspace(work_dir, web_url=web_url)
+    final_category: Category = category or route["category"]  # type: ignore[assignment]
+
     resolved_target: Path | None = None
     if target_path:
         p = Path(target_path)
         resolved_target = p if p.is_absolute() else (work_dir / p)
-    else:
-        for cand in sorted(work_dir.rglob("*")):
-            if cand.is_file() and ".git" not in cand.parts and "artifacts" not in cand.parts:
-                if cand.suffix in (".pcap", ".pcapng"):
-                    resolved_target = cand
-                    category = "pcap"
-                    break
-                head = cand.read_bytes()[:4]
-                if head == b"\x7fELF":
-                    resolved_target = cand
-                    break
+    elif route["primary_target"] and not str(route["primary_target"]).startswith(("http://", "https://")):
+        resolved_target = work_dir / route["primary_target"]
 
-    info = TargetInfo(remote=remote)
+    info = TargetInfo(
+        remote=remote,
+        web_url=web_url,
+        recommended_skills=route["recommended_skills"],
+        available_tools=route["available_tools"],
+    )
+
+    artifact_refs: list[str] = []
     if resolved_target and resolved_target.exists():
         rel = str(resolved_target.relative_to(work_dir))
         info.binary_path = rel
-        if resolved_target.suffix in (".pcap", ".pcapng"):
+        if resolved_target.suffix.lower() in (".pcap", ".pcapng"):
             phs = _run(["tshark", "-r", str(resolved_target), "-q", "-z", "io,phs"], work_dir)
             conv = _run(["tshark", "-r", str(resolved_target), "-q", "-z", "conv,tcp"], work_dir)
             (work_dir / "artifacts" / "recon_pcap.log").write_text(
                 f"=== protocol hierarchy ===\n{phs}\n\n=== tcp conversations ===\n{conv}\n",
                 encoding="utf-8",
             )
+            artifact_refs.append("artifacts/recon_pcap.log")
         elif resolved_target.read_bytes()[:4] == b"\x7fELF":
             arch, prots, log_text = _detect_protections(resolved_target, work_dir)
             info.arch = arch
             info.protections = prots
             info.libc_path, info.ld_path = _find_bundled_libs(work_dir)
             (work_dir / "artifacts" / "recon_elf.log").write_text(log_text, encoding="utf-8")
+            artifact_refs.append("artifacts/recon_elf.log")
 
     state = ChallengeState(
         challenge_name=work_dir.name,
-        category=category,
+        category=final_category,
         target=info,
         stage="recon",
     )
     save_state(work_dir, state)
+
+    if web_url:
+        try:
+            record_soft404_baseline(work_dir, web_url)
+            state = ChallengeState.model_validate_json((work_dir / "state.json").read_text(encoding="utf-8"))
+        except Exception as exc:
+            (work_dir / "artifacts" / "recon_web_error.log").write_text(str(exc), encoding="utf-8")
+
     save_graph(
         work_dir,
         ExplorationGraph(
             nodes=[
                 GraphNode(
                     id="N0",
-                    hypothesis="Initial recon completed; identify primary bug class and required prerequisites",
+                    hypothesis=f"Auto-routed as {final_category} (skills={route['recommended_skills']}); identify bug and verify prerequisites",
                     status="open",
-                    artifact_refs=["artifacts/recon_elf.log"]
-                    if (work_dir / "artifacts" / "recon_elf.log").exists()
-                    else [],
+                    artifact_refs=artifact_refs,
                 )
             ]
         ),
@@ -157,13 +168,14 @@ def init_challenge(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Initialize CTF workspace blackboard, recon, and git repo")
+    ap = argparse.ArgumentParser(description="Initialize CTF workspace with auto-routing, deterministic recon, and git repo")
     ap.add_argument("--work", type=Path, default=Path.cwd())
     ap.add_argument("--target", type=str, default=None)
-    ap.add_argument("--category", choices=["pwn", "rev", "pcap", "crypto", "web", "misc"], default="pwn")
+    ap.add_argument("--category", choices=["pwn", "rev", "pcap", "crypto", "web", "misc"], default=None)
     ap.add_argument("--remote", type=str, default=None)
+    ap.add_argument("--url", type=str, default=None, help="Target web URL (triggers Step-0 soft-404 baseline)")
     args = ap.parse_args()
-    state = init_challenge(args.work, args.target, args.category, args.remote)
+    state = init_challenge(args.work, args.target, args.category, args.remote, args.url)
     print(state.model_dump_json(indent=2))
 
 

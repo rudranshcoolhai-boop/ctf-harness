@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,10 @@ class TargetInfo(BaseModel):
     libc_path: str | None = None
     ld_path: str | None = None
     remote: str | None = None
+    web_url: str | None = None
+    soft404_baseline: dict[str, Any] | None = None
+    recommended_skills: list[str] = Field(default_factory=list)
+    available_tools: list[str] = Field(default_factory=list)
 
 
 class VerifiedFact(BaseModel):

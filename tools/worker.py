@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from tools.blackboard import compact_blackboard_summary
+from tools.blackboard import compact_blackboard_summary, load_state
 from tools.models import resolve_profile, run_claude_cli_subtask
 
 MAX_INLINE_BYTES = 8192
@@ -101,6 +101,15 @@ def _failure_signature(command: str, exit_code: int, combined: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
+def _resolve_skill_name(work_dir: Path, skill_name: str | None) -> str | None:
+    if skill_name and skill_name != "auto":
+        return skill_name
+    st = load_state(work_dir)
+    if st.target.recommended_skills:
+        return st.target.recommended_skills[0]
+    return None
+
+
 def _load_skill(skill_name: str | None) -> str:
     if not skill_name:
         return ""
@@ -155,7 +164,7 @@ def run_worker(
         active_profile = prof_name
         if prof.backend == "claude-cli":
             prompt = (
-                f"{_build_system_prompt(_load_skill(skill))}\n\n"
+                f"{_build_system_prompt(_load_skill(_resolve_skill_name(work_dir, skill)))}\n\n"
                 f"Stage: {stage}\nAssigned Subgoal: {goal}\n\n"
                 f"Current Blackboard:\n{compact_blackboard_summary(work_dir)}\n\n"
                 "Return a concise technical summary, verified claims, and artifact paths."
@@ -213,7 +222,7 @@ def run_worker(
         messages: list[dict[str, Any]] = json.loads(transcript_path.read_text(encoding="utf-8"))
     else:
         messages = [
-            {"role": "system", "content": _build_system_prompt(_load_skill(skill))},
+            {"role": "system", "content": _build_system_prompt(_load_skill(_resolve_skill_name(work_dir, skill)))},
             {
                 "role": "user",
                 "content": (
